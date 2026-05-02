@@ -1,11 +1,12 @@
 import { app, BrowserWindow, shell } from 'electron';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dirname } from 'node:path';
 import { openDatabase, closeDatabase } from './persistence/db.js';
 import { configDir, dbPath, shelfDir, workspacesDir } from './persistence/paths.js';
 import { registerIpcHandlers } from './ipc/handlers.js';
+import { closeAll as closeAllSessions } from './ssh/TerminalSessionRegistry.js';
+import { closeAll as closeAllConnections } from './ssh/ConnectionPool.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -38,6 +39,8 @@ function createMainWindow(): void {
     return { action: 'deny' };
   });
 
+  registerIpcHandlers(mainWindow.webContents);
+
   const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
   if (rendererUrl) {
     void mainWindow.loadURL(rendererUrl);
@@ -55,7 +58,6 @@ function bootstrapDirectories(): void {
 app.whenReady().then(() => {
   bootstrapDirectories();
   openDatabase(dbPath());
-  registerIpcHandlers();
   createMainWindow();
 
   app.on('activate', () => {
@@ -64,10 +66,14 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  closeAllSessions();
+  closeAllConnections();
   closeDatabase();
   if (process.platform !== 'darwin') app.quit();
 });
 
 app.on('before-quit', () => {
+  closeAllSessions();
+  closeAllConnections();
   closeDatabase();
 });

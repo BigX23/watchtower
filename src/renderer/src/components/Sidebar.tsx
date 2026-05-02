@@ -1,18 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useUiStore } from '../state/store.js';
 import type { SavedSystem } from '@shared/system.js';
 
 export function Sidebar(): JSX.Element | null {
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
-  const [systems, setSystems] = useState<SavedSystem[]>([]);
+  const systems = useUiStore((s) => s.systems);
+  const setSystems = useUiStore((s) => s.setSystems);
+  const openTab = useUiStore((s) => s.openTab);
 
   useEffect(() => {
-    void window.opsdeck.listSystems().then(setSystems);
-  }, []);
+    void window.opsdeck.systems.list().then(setSystems);
+  }, [setSystems]);
 
   if (!sidebarOpen) return null;
 
   const grouped = groupByTag(systems);
+
+  const onOpen = (sys: SavedSystem): void => {
+    openTab({
+      id: crypto.randomUUID(),
+      kind: 'terminal',
+      systemId: sys.id,
+      systemName: sys.displayName,
+      sessionId: null,
+      state: 'connecting',
+      lastError: null,
+    });
+  };
 
   return (
     <aside
@@ -29,20 +43,9 @@ export function Sidebar(): JSX.Element | null {
           <EmptyState />
         ) : (
           Object.entries(grouped).map(([tag, list]) => (
-            <SystemGroup key={tag} tag={tag} systems={list} />
+            <SystemGroup key={tag} tag={tag} systems={list} onOpen={onOpen} />
           ))
         )}
-      </div>
-      <div className="border-t border-bg-border px-3 py-2">
-        <button
-          type="button"
-          className="text-xs text-fg-muted hover:text-accent"
-          onClick={() => {
-            // M2: opens the Add System modal in quick-connect mode.
-          }}
-        >
-          + Quick connect
-        </button>
       </div>
     </aside>
   );
@@ -61,9 +64,11 @@ function EmptyState(): JSX.Element {
 function SystemGroup({
   tag,
   systems,
+  onOpen,
 }: {
   tag: string;
   systems: SavedSystem[];
+  onOpen: (sys: SavedSystem) => void;
 }): JSX.Element {
   return (
     <div className="mb-2">
@@ -75,6 +80,9 @@ function SystemGroup({
           <li
             key={sys.id}
             className="cursor-pointer rounded px-2 py-1 text-fg-base hover:bg-bg-elevated"
+            onDoubleClick={() => onOpen(sys)}
+            onClick={() => onOpen(sys)}
+            title={`${sys.username}@${sys.hostname}:${sys.port}`}
           >
             {sys.displayName}
           </li>

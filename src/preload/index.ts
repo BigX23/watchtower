@@ -1,9 +1,59 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IpcChannel, type AppInfo, type ListSystemsResult } from '@shared/ipc-contracts.js';
+import {
+  IpcChannel,
+  type AppInfo,
+  type ListSystemsResult,
+  type CreateSystemInput,
+  type UpdateSystemInput,
+  type TestConnectionResult,
+  type OpenTerminalInput,
+  type OpenTerminalResult,
+  type TerminalWriteInput,
+  type TerminalResizeInput,
+  type TerminalEvent,
+  type SshConfigCandidatesResult,
+  type SshConfigImportInput,
+  type SshConfigImportResult,
+} from '@shared/ipc-contracts.js';
+import type { SavedSystem } from '@shared/system.js';
 
 const opsdeck = {
-  listSystems: (): Promise<ListSystemsResult> => ipcRenderer.invoke(IpcChannel.ListSystems),
   appInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IpcChannel.AppInfo),
+
+  systems: {
+    list: (): Promise<ListSystemsResult> => ipcRenderer.invoke(IpcChannel.SystemsList),
+    create: (input: CreateSystemInput): Promise<SavedSystem> =>
+      ipcRenderer.invoke(IpcChannel.SystemsCreate, input),
+    update: (input: UpdateSystemInput): Promise<SavedSystem> =>
+      ipcRenderer.invoke(IpcChannel.SystemsUpdate, input),
+    delete: (id: string): Promise<{ ok: true }> =>
+      ipcRenderer.invoke(IpcChannel.SystemsDelete, id),
+    testConnection: (input: CreateSystemInput): Promise<TestConnectionResult> =>
+      ipcRenderer.invoke(IpcChannel.SystemsTestConnection, input),
+  },
+
+  terminal: {
+    open: (input: OpenTerminalInput): Promise<OpenTerminalResult> =>
+      ipcRenderer.invoke(IpcChannel.TerminalOpen, input),
+    write: (input: TerminalWriteInput): Promise<{ ok: true }> =>
+      ipcRenderer.invoke(IpcChannel.TerminalWrite, input),
+    resize: (input: TerminalResizeInput): Promise<{ ok: true }> =>
+      ipcRenderer.invoke(IpcChannel.TerminalResize, input),
+    close: (sessionId: string): Promise<{ ok: true }> =>
+      ipcRenderer.invoke(IpcChannel.TerminalClose, sessionId),
+    onEvent: (handler: (event: TerminalEvent) => void): (() => void) => {
+      const wrapped = (_e: Electron.IpcRendererEvent, event: TerminalEvent): void => handler(event);
+      ipcRenderer.on(IpcChannel.TerminalEvent, wrapped);
+      return () => ipcRenderer.removeListener(IpcChannel.TerminalEvent, wrapped);
+    },
+  },
+
+  sshConfig: {
+    candidates: (): Promise<SshConfigCandidatesResult> =>
+      ipcRenderer.invoke(IpcChannel.SshConfigCandidates),
+    import: (input: SshConfigImportInput): Promise<SshConfigImportResult> =>
+      ipcRenderer.invoke(IpcChannel.SshConfigImport, input),
+  },
 };
 
 contextBridge.exposeInMainWorld('opsdeck', opsdeck);

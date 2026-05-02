@@ -1,7 +1,7 @@
 import { useUiStore } from '../state/store.js';
 
 export function TopBar(): JSX.Element {
-  const { workspaces, activeWorkspaceId, setActiveWorkspace } = useUiStore();
+  const { workspaces, activeWorkspaceId, setActiveWorkspace, openAddSystem } = useUiStore();
 
   return (
     <header
@@ -29,10 +29,8 @@ export function TopBar(): JSX.Element {
       <button
         type="button"
         data-testid="add-system"
+        onClick={openAddSystem}
         className="rounded border border-bg-border bg-bg-elevated px-3 py-1 text-xs hover:border-accent hover:text-accent"
-        onClick={() => {
-          // M2: opens the Add System modal.
-        }}
       >
         + Add System
       </button>

@@ -30,12 +30,19 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "package:linux": "electron-vite build && electron-builder --linux --x64",
-    "postinstall": "electron-builder install-app-deps"
+    "postinstall": "electron-rebuild --force --types prod --only better-sqlite3,node-pty,keytar"
   },
   "dependencies": {
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/addon-search": "^0.15.0",
+    "@xterm/addon-web-links": "^0.11.0",
+    "@xterm/xterm": "^5.5.0",
     "better-sqlite3": "^11.7.0",
+    "keytar": "^7.9.0",
+    "node-pty": "^1.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "ssh2": "^1.17.0",
     "yaml": "^2.6.1",
     "zod": "^3.24.1",
     "zustand": "^5.0.2"
@@ -48,6 +55,7 @@
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
+    "@types/ssh2": "^1.15.0",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "electron": "^33.2.1",
@@ -70,7 +78,10 @@
     "onlyBuiltDependencies": [
       "better-sqlite3",
       "electron",
-      "esbuild"
+      "esbuild",
+      "keytar",
+      "node-pty",
+      "ssh2"
     ]
   }
 }

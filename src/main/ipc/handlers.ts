@@ -1,47 +1,30 @@
-import { app, ipcMain } from 'electron';
-import { IpcChannel, type AppInfo, type ListSystemsResult } from '@shared/ipc-contracts.js';
-import { SavedSystemSchema } from '@shared/system.js';
-import { getDatabase } from '../persistence/db.js';
+import { app, ipcMain, type WebContents } from 'electron';
+import {
+  IpcChannel,
+  CreateSystemInputSchema,
+  UpdateSystemInputSchema,
+  OpenTerminalInputSchema,
+  TerminalWriteInputSchema,
+  TerminalResizeInputSchema,
+  SshConfigImportInputSchema,
+  type AppInfo,
+  type ListSystemsResult,
+  type TestConnectionResult,
+  type OpenTerminalResult,
+  type SshConfigCandidatesResult,
+  type SshConfigImportResult,
+} from '@shared/ipc-contracts.js';
+import * as Systems from '../systems/SystemsService.js';
+import * as Sessions from '../ssh/TerminalSessionRegistry.js';
+import * as Pool from '../ssh/ConnectionPool.js';
+import * as SshConfigImport from '../ssh/sshConfigImport.js';
+import * as Credentials from '../credentials/CredentialsService.js';
 import { configDir, dbPath, shelfDir } from '../persistence/paths.js';
 
-interface SystemRow {
-  id: string;
-  display_name: string;
-  hostname: string;
-  port: number;
-  username: string;
-  auth_kind: 'agent' | 'keyfile' | 'password';
-  auth_keyfile_path: string | null;
-  jump_host_id: string | null;
-  tags_json: string;
-  created_at: string;
-}
+export function registerIpcHandlers(webContents: WebContents): void {
+  Sessions.bindEventDispatcher(webContents);
 
-function rowToSystem(row: SystemRow): unknown {
-  return {
-    id: row.id,
-    displayName: row.display_name,
-    hostname: row.hostname,
-    port: row.port,
-    username: row.username,
-    auth:
-      row.auth_kind === 'keyfile'
-        ? { kind: 'keyfile', path: row.auth_keyfile_path ?? '' }
-        : { kind: row.auth_kind },
-    jumpHostId: row.jump_host_id,
-    tags: JSON.parse(row.tags_json) as string[],
-    createdAt: row.created_at,
-  };
-}
-
-export function registerIpcHandlers(): void {
-  ipcMain.handle(IpcChannel.ListSystems, (): ListSystemsResult => {
-    const db = getDatabase();
-    const rows = db.prepare<[], SystemRow>('SELECT * FROM systems ORDER BY display_name').all();
-    return rows.map(rowToSystem).map((r) => SavedSystemSchema.parse(r));
-  });
-
-  ipcMain.handle(IpcChannel.AppInfo, (): AppInfo => {
+  ipcMain.handle(IpcChannel.AppInfo, async (): Promise<AppInfo> => {
     return {
       version: app.getVersion(),
       electron: process.versions.electron,
@@ -50,6 +33,83 @@ export function registerIpcHandlers(): void {
       configDir: configDir(),
       shelfDir: shelfDir(),
       dbPath: dbPath(),
+      credentialsAvailable: await Credentials.probeAvailable(),
     };
   });
+
+  // Systems CRUD ---------------------------------------------------------
+
+  ipcMain.handle(IpcChannel.SystemsList, (): ListSystemsResult => Systems.listSystems());
+
+  ipcMain.handle(IpcChannel.SystemsCreate, async (_e, raw: unknown) => {
+    const input = CreateSystemInputSchema.parse(raw);
+    return Systems.createSystem(input);
+  });
+
+  ipcMain.handle(IpcChannel.SystemsUpdate, async (_e, raw: unknown) => {
+    const input = UpdateSystemInputSchema.parse(raw);
+    return Systems.updateSystem(input);
+  });
+
+  ipcMain.handle(IpcChannel.SystemsDelete, async (_e, id: string): Promise<{ ok: true }> => {
+    await Systems.deleteSystem(id);
+    return { ok: true };
+  });
+
+  ipcMain.handle(
+    IpcChannel.SystemsTestConnection,
+    async (_e, raw: unknown): Promise<TestConnectionResult> => {
+      const input = CreateSystemInputSchema.parse(raw);
+      return Pool.testConnection({
+        hostname: input.hostname,
+        port: input.port,
+        username: input.username,
+        authKind: input.auth.kind,
+        keyfilePath: input.auth.kind === 'keyfile' ? input.auth.path : undefined,
+        password: input.password,
+      });
+    },
+  );
+
+  // Terminal sessions ----------------------------------------------------
+
+  ipcMain.handle(
+    IpcChannel.TerminalOpen,
+    async (_e, raw: unknown): Promise<OpenTerminalResult> => {
+      const input = OpenTerminalInputSchema.parse(raw);
+      return Sessions.open(input);
+    },
+  );
+
+  ipcMain.handle(IpcChannel.TerminalWrite, (_e, raw: unknown) => {
+    const input = TerminalWriteInputSchema.parse(raw);
+    Sessions.write(input.sessionId, input.data);
+    return { ok: true };
+  });
+
+  ipcMain.handle(IpcChannel.TerminalResize, (_e, raw: unknown) => {
+    const input = TerminalResizeInputSchema.parse(raw);
+    Sessions.resize(input.sessionId, input.cols, input.rows);
+    return { ok: true };
+  });
+
+  ipcMain.handle(IpcChannel.TerminalClose, (_e, sessionId: string) => {
+    Sessions.close(sessionId);
+    return { ok: true };
+  });
+
+  // SSH config import ----------------------------------------------------
+
+  ipcMain.handle(
+    IpcChannel.SshConfigCandidates,
+    (): SshConfigCandidatesResult => SshConfigImport.listCandidates(),
+  );
+
+  ipcMain.handle(
+    IpcChannel.SshConfigImport,
+    async (_e, raw: unknown): Promise<SshConfigImportResult> => {
+      const input = SshConfigImportInputSchema.parse(raw);
+      return SshConfigImport.importSelected(input);
+    },
+  );
 }
