@@ -1,0 +1,39 @@
+appId: dev.opsdeck.app
+productName: Ops Deck
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+  - LICENSE
+linux:
+  target:
+    - target: deb
+      arch: [x64]
+    - target: AppImage
+      arch: [x64]
+  category: Development
+  synopsis: Integrated Operations Environment
+  description: |
+    Ops Deck is a unified workspace for SSH terminals, embedded
+    browsers, and file transfers between hosts.
+  desktop:
+    Name: Ops Deck
+    Comment: Integrated Operations Environment
+    Categories: Development;System;
+deb:
+  depends:
+    - libsecret-1-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-dev
+    - openssh-client
+asar: true
+asarUnpack:
+  - '**/*.{node,dll}'
