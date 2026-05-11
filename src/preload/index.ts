@@ -44,6 +44,10 @@ const opsdeck = {
       ipcRenderer.invoke(IpcChannel.TerminalResize, input),
     close: (sessionId: string): Promise<{ ok: true }> =>
       ipcRenderer.invoke(IpcChannel.TerminalClose, sessionId),
+    openExternal: (systemId: string): Promise<{ ok: true } | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IpcChannel.TerminalOpenExternal, systemId),
+    openExternalLocal: (): Promise<{ ok: true } | { ok: false; error: string }> =>
+      ipcRenderer.invoke(IpcChannel.TerminalOpenExternalLocal),
     onEvent: (handler: (event: TerminalEvent) => void): (() => void) => {
       const wrapped = (_e: Electron.IpcRendererEvent, event: TerminalEvent): void => handler(event);
       ipcRenderer.on(IpcChannel.TerminalEvent, wrapped);

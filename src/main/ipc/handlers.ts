@@ -19,6 +19,7 @@ import * as Systems from '../systems/SystemsService.js';
 import * as Sessions from '../ssh/TerminalSessionRegistry.js';
 import * as Pool from '../ssh/ConnectionPool.js';
 import * as SshConfigImport from '../ssh/sshConfigImport.js';
+import * as External from '../external/ExternalTerminal.js';
 import { configDir, dbPath, shelfDir } from '../persistence/paths.js';
 
 export function registerIpcHandlers(webContents: WebContents): void {
@@ -109,6 +110,14 @@ export function registerIpcHandlers(webContents: WebContents): void {
   ipcMain.handle(IpcChannel.TerminalClose, (_e, sessionId: string) => {
     Sessions.close(sessionId);
     return { ok: true };
+  });
+
+  ipcMain.handle(IpcChannel.TerminalOpenExternal, (_e, systemId: string) => {
+    return External.openSystemInExternalTerminal(systemId);
+  });
+
+  ipcMain.handle(IpcChannel.TerminalOpenExternalLocal, () => {
+    return External.openLocalInExternalTerminal();
   });
 
   // SSH config import ----------------------------------------------------

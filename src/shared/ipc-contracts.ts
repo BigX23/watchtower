@@ -17,6 +17,8 @@ export const IpcChannel = {
   // Terminal sessions (request/response)
   TerminalOpen: 'terminal:open',
   TerminalOpenLocal: 'terminal:openLocal',
+  TerminalOpenExternal: 'terminal:openExternal',
+  TerminalOpenExternalLocal: 'terminal:openExternalLocal',
   TerminalWrite: 'terminal:write',
   TerminalResize: 'terminal:resize',
   TerminalClose: 'terminal:close',

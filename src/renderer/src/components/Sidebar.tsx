@@ -76,6 +76,17 @@ export function Sidebar(): JSX.Element | null {
     setSystems(next);
   };
 
+  const onOpenExternal = async (sys: SavedSystem): Promise<void> => {
+    setMenu(null);
+    const res = await window.opsdeck.terminal.openExternal(sys.id);
+    if (!res.ok) window.alert(res.error);
+  };
+
+  const onOpenLocalExternal = async (): Promise<void> => {
+    const res = await window.opsdeck.terminal.openExternalLocal();
+    if (!res.ok) window.alert(res.error);
+  };
+
   return (
     <aside
       data-testid="sidebar"
@@ -87,14 +98,24 @@ export function Sidebar(): JSX.Element | null {
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2 text-sm">
-        <button
-          type="button"
-          onClick={onOpenLocal}
-          data-testid="open-local-terminal"
-          className="mb-2 w-full rounded border border-bg-border bg-bg-elevated px-2 py-1 text-left text-xs text-fg-base hover:border-accent hover:text-accent"
-        >
-          + Local terminal
-        </button>
+        <div className="mb-2 flex gap-1">
+          <button
+            type="button"
+            onClick={onOpenLocal}
+            data-testid="open-local-terminal"
+            className="flex-1 rounded border border-bg-border bg-bg-elevated px-2 py-1 text-left text-xs text-fg-base hover:border-accent hover:text-accent"
+          >
+            + Local terminal
+          </button>
+          <button
+            type="button"
+            onClick={() => void onOpenLocalExternal()}
+            title="Open in external terminal app"
+            className="rounded border border-bg-border bg-bg-elevated px-2 py-1 text-xs text-fg-muted hover:border-accent hover:text-accent"
+          >
+            ⤴
+          </button>
+        </div>
         {systems.length === 0 ? (
           <EmptyState />
         ) : (
@@ -119,6 +140,7 @@ export function Sidebar(): JSX.Element | null {
           y={menu.y}
           systems={systems}
           onOpen={onOpen}
+          onOpenExternal={onOpenExternal}
           onEdit={onEdit}
           onDelete={onDelete}
         />
@@ -178,6 +200,7 @@ function ContextMenu({
   y,
   systems,
   onOpen,
+  onOpenExternal,
   onEdit,
   onDelete,
 }: {
@@ -186,6 +209,7 @@ function ContextMenu({
   y: number;
   systems: SavedSystem[];
   onOpen: (sys: SavedSystem) => void;
+  onOpenExternal: (sys: SavedSystem) => Promise<void>;
   onEdit: (sys: SavedSystem) => void;
   onDelete: (sys: SavedSystem) => Promise<void>;
 }): JSX.Element | null {
@@ -194,11 +218,12 @@ function ContextMenu({
   return (
     <div
       data-testid="system-context-menu"
-      className="fixed z-50 min-w-[160px] rounded border border-bg-border bg-bg-elevated py-1 text-xs shadow-2xl"
+      className="fixed z-50 min-w-[200px] rounded border border-bg-border bg-bg-elevated py-1 text-xs shadow-2xl"
       style={{ left: x, top: y }}
       onClick={(e) => e.stopPropagation()}
     >
       <MenuItem onClick={() => onOpen(sys)}>Open in workspace</MenuItem>
+      <MenuItem onClick={() => void onOpenExternal(sys)}>Open in external terminal</MenuItem>
       <MenuItem onClick={() => onEdit(sys)}>Edit…</MenuItem>
       <div className="my-1 h-px bg-bg-border" />
       <MenuItem className="text-status-err hover:bg-status-err/10" onClick={() => void onDelete(sys)}>
