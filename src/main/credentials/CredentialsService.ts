@@ -1,10 +1,9 @@
 // Wraps keytar so the rest of the app can use credentials without crashing
 // when the underlying secret store is unavailable (minimal Debian without
-// gnome-keyring/kwalletmanager, or some macOS dev contexts).
+// gnome-keyring/kwalletmanager, or a broken macOS login keychain).
 //
-// Per design doc §10 risks: do not roll a custom credential store. Detect
-// the missing backend, expose `available`, and let the renderer render an
-// install hint.
+// Per design doc §10 risks: do not roll a custom credential store. Surface
+// the failure with actionable text instead.
 
 const SERVICE = 'dev.opsdeck.app';
 
@@ -12,7 +11,6 @@ import type * as KeytarModule from 'keytar';
 type Keytar = typeof KeytarModule;
 
 let keytar: Keytar | null = null;
-let available: boolean | null = null;
 
 async function loadKeytar(): Promise<Keytar | null> {
   if (keytar) return keytar;
@@ -27,41 +25,50 @@ async function loadKeytar(): Promise<Keytar | null> {
   }
 }
 
-export async function probeAvailable(): Promise<boolean> {
-  if (available !== null) return available;
-  const k = await loadKeytar();
-  if (!k) {
-    available = false;
-    return available;
+// Translates the gnarly OS-specific keytar error into something the user can
+// act on in the modal.
+function explain(e: unknown): Error {
+  const message = e instanceof Error ? e.message : String(e);
+  if (message.includes('keychain cannot be found')) {
+    return new Error(
+      'macOS Keychain is unavailable. Open Keychain Access.app and confirm the "login" keychain exists and is unlocked, or pick "SSH agent" / "Key file" auth instead of password.',
+    );
   }
-  try {
-    // A round-trip set/delete confirms the secret store is actually reachable.
-    // On Linux without libsecret this throws; on macOS it succeeds against
-    // the user's Keychain.
-    const probeKey = '__opsdeck_probe__';
-    await k.setPassword(SERVICE, probeKey, 'probe');
-    await k.deletePassword(SERVICE, probeKey);
-    available = true;
-  } catch {
-    available = false;
+  if (message.includes('No such interface')) {
+    return new Error(
+      'libsecret backend is not running on this Linux box. Install gnome-keyring or kwalletmanager, or pick "SSH agent" / "Key file" auth instead of password.',
+    );
   }
-  return available;
+  return new Error(`Credential store error: ${message}`);
 }
 
 export async function setPassword(account: string, password: string): Promise<void> {
   const k = await loadKeytar();
-  if (!k) throw new Error('credential store unavailable');
-  await k.setPassword(SERVICE, account, password);
+  if (!k) throw new Error('credential store unavailable (keytar failed to load)');
+  try {
+    await k.setPassword(SERVICE, account, password);
+  } catch (e) {
+    throw explain(e);
+  }
 }
 
 export async function getPassword(account: string): Promise<string | null> {
   const k = await loadKeytar();
   if (!k) return null;
-  return k.getPassword(SERVICE, account);
+  try {
+    return await k.getPassword(SERVICE, account);
+  } catch {
+    // Read failures are non-fatal — the caller treats null as "no credential".
+    return null;
+  }
 }
 
 export async function deletePassword(account: string): Promise<void> {
   const k = await loadKeytar();
   if (!k) return;
-  await k.deletePassword(SERVICE, account);
+  try {
+    await k.deletePassword(SERVICE, account);
+  } catch {
+    // Best-effort; don't block deletes on a broken keychain.
+  }
 }
