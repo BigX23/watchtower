@@ -4,6 +4,7 @@ import {
   CreateSystemInputSchema,
   UpdateSystemInputSchema,
   OpenTerminalInputSchema,
+  OpenLocalTerminalInputSchema,
   TerminalWriteInputSchema,
   TerminalResizeInputSchema,
   SshConfigImportInputSchema,
@@ -18,13 +19,17 @@ import * as Systems from '../systems/SystemsService.js';
 import * as Sessions from '../ssh/TerminalSessionRegistry.js';
 import * as Pool from '../ssh/ConnectionPool.js';
 import * as SshConfigImport from '../ssh/sshConfigImport.js';
-import * as Credentials from '../credentials/CredentialsService.js';
 import { configDir, dbPath, shelfDir } from '../persistence/paths.js';
 
 export function registerIpcHandlers(webContents: WebContents): void {
   Sessions.bindEventDispatcher(webContents);
 
-  ipcMain.handle(IpcChannel.AppInfo, async (): Promise<AppInfo> => {
+  ipcMain.handle(IpcChannel.AppInfo, (): AppInfo => {
+    // We previously probed the secret store here. That triggered a macOS
+    // Keychain permission dialog on first launch which blocks Playwright tests
+    // and surprises the user before they've ever asked to save a password.
+    // Assume available; the first real setPassword call will reveal a real
+    // failure with a clear inline error.
     return {
       version: app.getVersion(),
       electron: process.versions.electron,
@@ -33,7 +38,7 @@ export function registerIpcHandlers(webContents: WebContents): void {
       configDir: configDir(),
       shelfDir: shelfDir(),
       dbPath: dbPath(),
-      credentialsAvailable: await Credentials.probeAvailable(),
+      credentialsAvailable: true,
     };
   });
 
@@ -78,6 +83,14 @@ export function registerIpcHandlers(webContents: WebContents): void {
     async (_e, raw: unknown): Promise<OpenTerminalResult> => {
       const input = OpenTerminalInputSchema.parse(raw);
       return Sessions.open(input);
+    },
+  );
+
+  ipcMain.handle(
+    IpcChannel.TerminalOpenLocal,
+    async (_e, raw: unknown): Promise<OpenTerminalResult> => {
+      const input = OpenLocalTerminalInputSchema.parse(raw);
+      return Sessions.openLocal(input);
     },
   );
 

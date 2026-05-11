@@ -17,7 +17,10 @@ let available: boolean | null = null;
 async function loadKeytar(): Promise<Keytar | null> {
   if (keytar) return keytar;
   try {
-    keytar = await import('keytar');
+    // keytar is CJS. In an ESM main process the named exports land under
+    // `.default` and the namespace itself has no `setPassword`. Unwrap.
+    const mod = (await import('keytar')) as Keytar & { default?: Keytar };
+    keytar = mod.default ?? mod;
     return keytar;
   } catch {
     return null;

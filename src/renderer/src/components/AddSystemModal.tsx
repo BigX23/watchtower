@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useUiStore } from '../state/store.js';
 import type { CreateSystemInput } from '@shared/ipc-contracts.js';
-import type { SshAuth } from '@shared/system.js';
+import type { SshAuth, SavedSystem } from '@shared/system.js';
 
 type AuthKind = SshAuth['kind'];
-type TestState = { state: 'idle' } | { state: 'running' } | { state: 'ok'; banner: string | null } | { state: 'error'; message: string };
+type TestState =
+  | { state: 'idle' }
+  | { state: 'running' }
+  | { state: 'ok'; banner: string | null }
+  | { state: 'error'; message: string };
 
 interface FormState {
   displayName: string;
@@ -30,21 +34,38 @@ const blank: FormState = {
   tags: '',
 };
 
+function fromSystem(sys: SavedSystem): FormState {
+  return {
+    displayName: sys.displayName,
+    hostname: sys.hostname,
+    port: String(sys.port),
+    username: sys.username,
+    authKind: sys.auth.kind,
+    keyfilePath: sys.auth.kind === 'keyfile' ? sys.auth.path : '',
+    password: '',
+    jumpHostId: sys.jumpHostId ?? '',
+    tags: sys.tags.join(', '),
+  };
+}
+
 export function AddSystemModal(): JSX.Element | null {
-  const { addSystemModalOpen, closeAddSystem, systems, setSystems } = useUiStore();
+  const { addSystemModalOpen, editSystemId, closeAddSystem, systems, setSystems } = useUiStore();
+  const editingSystem = editSystemId ? systems.find((s) => s.id === editSystemId) ?? null : null;
+  const isEdit = !!editingSystem;
+
   const [form, setForm] = useState<FormState>(blank);
   const [test, setTest] = useState<TestState>({ state: 'idle' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (addSystemModalOpen) {
-      setForm(blank);
-      setTest({ state: 'idle' });
-      setError(null);
-      setSaving(false);
-    }
-  }, [addSystemModalOpen]);
+    if (!addSystemModalOpen) return;
+    setForm(editingSystem ? fromSystem(editingSystem) : blank);
+    setTest({ state: 'idle' });
+    setError(null);
+    setSaving(false);
+    // editingSystem dependency intentional — refresh form when switching modes.
+  }, [addSystemModalOpen, editingSystem]);
 
   if (!addSystemModalOpen) return null;
 
@@ -66,7 +87,9 @@ export function AddSystemModal(): JSX.Element | null {
         auth = { kind: 'keyfile', path: form.keyfilePath };
         break;
       case 'password':
-        if (!form.password) return { error: 'Password is required' };
+        // On edit, an empty password means "keep the existing one" — we omit
+        // it from the input and the main process leaves the secret store alone.
+        if (!isEdit && !form.password) return { error: 'Password is required' };
         auth = { kind: 'password' };
         break;
     }
@@ -76,7 +99,7 @@ export function AddSystemModal(): JSX.Element | null {
       port,
       username: form.username.trim(),
       auth,
-      password: form.authKind === 'password' ? form.password : undefined,
+      password: form.authKind === 'password' && form.password ? form.password : undefined,
       jumpHostId: form.jumpHostId.trim() || null,
       tags: form.tags
         .split(',')
@@ -106,7 +129,11 @@ export function AddSystemModal(): JSX.Element | null {
     setSaving(true);
     setError(null);
     try {
-      await window.opsdeck.systems.create(input);
+      if (isEdit && editingSystem) {
+        await window.opsdeck.systems.update({ ...input, id: editingSystem.id });
+      } else {
+        await window.opsdeck.systems.create(input);
+      }
       const next = await window.opsdeck.systems.list();
       setSystems(next);
       closeAddSystem();
@@ -127,7 +154,7 @@ export function AddSystemModal(): JSX.Element | null {
     >
       <div className="w-[480px] rounded-md border border-bg-border bg-bg-panel p-5 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold">Add System</h2>
+          <h2 className="text-base font-semibold">{isEdit ? 'Edit System' : 'Add System'}</h2>
           <button
             type="button"
             onClick={closeAddSystem}
@@ -201,7 +228,7 @@ export function AddSystemModal(): JSX.Element | null {
             </Field>
           )}
           {form.authKind === 'password' && (
-            <Field label="Password">
+            <Field label={isEdit ? 'Password (leave blank to keep existing)' : 'Password'}>
               <input
                 type="password"
                 className={inputCls}
@@ -217,11 +244,13 @@ export function AddSystemModal(): JSX.Element | null {
               onChange={(e) => setForm({ ...form, jumpHostId: e.target.value })}
             >
               <option value="">— none —</option>
-              {systems.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.displayName}
-                </option>
-              ))}
+              {systems
+                .filter((s) => !editingSystem || s.id !== editingSystem.id)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.displayName}
+                  </option>
+                ))}
             </select>
           </Field>
           <Field label="Tags (comma-separated)">
@@ -261,7 +290,7 @@ export function AddSystemModal(): JSX.Element | null {
               disabled={saving}
               className="rounded border border-accent bg-accent/20 px-3 py-1.5 text-xs text-accent hover:bg-accent/30 disabled:opacity-50"
             >
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Save'}
             </button>
           </div>
         </div>

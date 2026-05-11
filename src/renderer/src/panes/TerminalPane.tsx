@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
@@ -15,11 +15,9 @@ export function TerminalPane({ tab }: Props): JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
-  const searchRef = useRef<SearchAddon | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const updateTabSession = useUiStore((s) => s.updateTabSession);
 
-  // Mount xterm + open the SSH session for this tab.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -41,17 +39,37 @@ export function TerminalPane({ tab }: Props): JSX.Element {
     term.loadAddon(fit);
     term.loadAddon(search);
     term.open(el);
-    fit.fit();
 
     termRef.current = term;
     fitRef.current = fit;
-    searchRef.current = search;
+    // searchRef intentionally dropped — addon is loaded but Cmd+F UI lands later.
+    void search;
 
-    const cols = term.cols;
-    const rows = term.rows;
+    // Defer the initial fit until after the next paint so the flex container
+    // has a measured width. Without this, fit() runs against width=0 and the
+    // terminal locks to cols=1 (every char wraps).
+    let sessionOpened = false;
+    const safeFit = (): void => {
+      if (!fitRef.current || !termRef.current) return;
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w < 20 || h < 20) return;
+      try {
+        fitRef.current.fit();
+      } catch {
+        return;
+      }
+      const sid = sessionIdRef.current;
+      if (sid) {
+        void window.opsdeck.terminal.resize({
+          sessionId: sid,
+          cols: termRef.current.cols,
+          rows: termRef.current.rows,
+        });
+      }
+    };
 
-    // Subscribe to terminal events from main BEFORE opening the session, so
-    // we don't drop the early 'data' chunk for short-lived prompts.
+    // Subscribe to terminal events BEFORE opening the session.
     const off = window.opsdeck.terminal.onEvent((event) => {
       if (event.sessionId !== sessionIdRef.current) return;
       switch (event.kind) {
@@ -75,9 +93,14 @@ export function TerminalPane({ tab }: Props): JSX.Element {
       }
     });
 
-    void window.opsdeck.terminal
-      .open({ systemId: tab.systemId, cols, rows })
-      .then((result) => {
+    const openSession = (cols: number, rows: number): void => {
+      if (sessionOpened) return;
+      sessionOpened = true;
+      const opener =
+        tab.kind === 'local-terminal'
+          ? window.opsdeck.terminal.openLocal({ cols, rows })
+          : window.opsdeck.terminal.open({ systemId: tab.systemId!, cols, rows });
+      void opener.then((result) => {
         if (result.ok) {
           sessionIdRef.current = result.sessionId;
           updateTabSession(tab.id, { sessionId: result.sessionId });
@@ -86,6 +109,27 @@ export function TerminalPane({ tab }: Props): JSX.Element {
           updateTabSession(tab.id, { state: 'closed', lastError: result.error });
         }
       });
+    };
+
+    // First measurement → fit → session open with real cols/rows.
+    const observer = new ResizeObserver(() => {
+      safeFit();
+      const term = termRef.current;
+      if (!sessionOpened && term && term.cols > 1 && term.rows > 1) {
+        openSession(term.cols, term.rows);
+      }
+    });
+    observer.observe(el);
+
+    // Belt + suspenders: if the observer hasn't fired yet (very small layouts),
+    // try once more after the next frame.
+    const raf = requestAnimationFrame(() => {
+      safeFit();
+      const term = termRef.current;
+      if (!sessionOpened && term && term.cols > 1 && term.rows > 1) {
+        openSession(term.cols, term.rows);
+      }
+    });
 
     const onData = term.onData((data) => {
       const sid = sessionIdRef.current;
@@ -94,6 +138,8 @@ export function TerminalPane({ tab }: Props): JSX.Element {
     });
 
     return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
       off();
       onData.dispose();
       const sid = sessionIdRef.current;
@@ -101,49 +147,30 @@ export function TerminalPane({ tab }: Props): JSX.Element {
       term.dispose();
       termRef.current = null;
       fitRef.current = null;
-      searchRef.current = null;
       sessionIdRef.current = null;
     };
     // tab.id is the stable identity for this pane instance.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab.id, tab.systemId]);
-
-  // Fit on resize.
-  useLayoutEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => {
-      const fit = fitRef.current;
-      const term = termRef.current;
-      if (!fit || !term) return;
-      try {
-        fit.fit();
-      } catch {
-        return;
-      }
-      const sid = sessionIdRef.current;
-      if (sid) void window.opsdeck.terminal.resize({ sessionId: sid, cols: term.cols, rows: term.rows });
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  }, [tab.id]);
 
   const reconnect = (): void => {
     const term = termRef.current;
     if (!term) return;
     term.write('\r\n\x1b[36m[reconnecting…]\x1b[0m\r\n');
     updateTabSession(tab.id, { state: 'connecting', lastError: null });
-    void window.opsdeck.terminal
-      .open({ systemId: tab.systemId, cols: term.cols, rows: term.rows })
-      .then((result) => {
-        if (result.ok) {
-          sessionIdRef.current = result.sessionId;
-          updateTabSession(tab.id, { sessionId: result.sessionId });
-        } else {
-          updateTabSession(tab.id, { state: 'closed', lastError: result.error });
-          term.write(`\r\n\x1b[31m${result.error}\x1b[0m\r\n`);
-        }
-      });
+    const opener =
+      tab.kind === 'local-terminal'
+        ? window.opsdeck.terminal.openLocal({ cols: term.cols, rows: term.rows })
+        : window.opsdeck.terminal.open({ systemId: tab.systemId!, cols: term.cols, rows: term.rows });
+    void opener.then((result) => {
+      if (result.ok) {
+        sessionIdRef.current = result.sessionId;
+        updateTabSession(tab.id, { sessionId: result.sessionId });
+      } else {
+        updateTabSession(tab.id, { state: 'closed', lastError: result.error });
+        term.write(`\r\n\x1b[31m${result.error}\x1b[0m\r\n`);
+      }
+    });
   };
 
   return (

@@ -1,16 +1,39 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useUiStore } from '../state/store.js';
 import type { SavedSystem } from '@shared/system.js';
+
+interface ContextMenuState {
+  systemId: string;
+  x: number;
+  y: number;
+}
 
 export function Sidebar(): JSX.Element | null {
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const systems = useUiStore((s) => s.systems);
   const setSystems = useUiStore((s) => s.setSystems);
   const openTab = useUiStore((s) => s.openTab);
+  const openEditSystem = useUiStore((s) => s.openEditSystem);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
   useEffect(() => {
     void window.opsdeck.systems.list().then(setSystems);
   }, [setSystems]);
+
+  // Dismiss the context menu on any outside click or Escape.
+  useEffect(() => {
+    if (!menu) return;
+    const onClick = (): void => setMenu(null);
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setMenu(null);
+    };
+    window.addEventListener('click', onClick);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', onClick);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
 
   if (!sidebarOpen) return null;
 
@@ -28,6 +51,31 @@ export function Sidebar(): JSX.Element | null {
     });
   };
 
+  const onOpenLocal = (): void => {
+    openTab({
+      id: crypto.randomUUID(),
+      kind: 'local-terminal',
+      systemId: null,
+      systemName: 'Local terminal',
+      sessionId: null,
+      state: 'connecting',
+      lastError: null,
+    });
+  };
+
+  const onEdit = (sys: SavedSystem): void => {
+    openEditSystem(sys.id);
+    setMenu(null);
+  };
+
+  const onDelete = async (sys: SavedSystem): Promise<void> => {
+    setMenu(null);
+    if (!window.confirm(`Delete system "${sys.displayName}"? This cannot be undone.`)) return;
+    await window.opsdeck.systems.delete(sys.id);
+    const next = await window.opsdeck.systems.list();
+    setSystems(next);
+  };
+
   return (
     <aside
       data-testid="sidebar"
@@ -39,14 +87,42 @@ export function Sidebar(): JSX.Element | null {
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2 text-sm">
+        <button
+          type="button"
+          onClick={onOpenLocal}
+          data-testid="open-local-terminal"
+          className="mb-2 w-full rounded border border-bg-border bg-bg-elevated px-2 py-1 text-left text-xs text-fg-base hover:border-accent hover:text-accent"
+        >
+          + Local terminal
+        </button>
         {systems.length === 0 ? (
           <EmptyState />
         ) : (
           Object.entries(grouped).map(([tag, list]) => (
-            <SystemGroup key={tag} tag={tag} systems={list} onOpen={onOpen} />
+            <SystemGroup
+              key={tag}
+              tag={tag}
+              systems={list}
+              onOpen={onOpen}
+              onContextMenu={(sys, e) => {
+                e.preventDefault();
+                setMenu({ systemId: sys.id, x: e.clientX, y: e.clientY });
+              }}
+            />
           ))
         )}
       </div>
+      {menu && (
+        <ContextMenu
+          systemId={menu.systemId}
+          x={menu.x}
+          y={menu.y}
+          systems={systems}
+          onOpen={onOpen}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      )}
     </aside>
   );
 }
@@ -56,7 +132,8 @@ function EmptyState(): JSX.Element {
     <div className="px-2 py-3 text-xs text-fg-subtle">
       No systems yet.
       <br />
-      Click <span className="text-fg-muted">+ Add System</span> in the top bar to add one.
+      Click <span className="text-fg-muted">+ Add System</span> in the top bar to add one,
+      or right-click an existing system to edit it.
     </div>
   );
 }
@@ -65,10 +142,12 @@ function SystemGroup({
   tag,
   systems,
   onOpen,
+  onContextMenu,
 }: {
   tag: string;
   systems: SavedSystem[];
   onOpen: (sys: SavedSystem) => void;
+  onContextMenu: (sys: SavedSystem, e: React.MouseEvent) => void;
 }): JSX.Element {
   return (
     <div className="mb-2">
@@ -79,16 +158,73 @@ function SystemGroup({
         {systems.map((sys) => (
           <li
             key={sys.id}
+            data-testid={`system-${sys.id}`}
             className="cursor-pointer rounded px-2 py-1 text-fg-base hover:bg-bg-elevated"
-            onDoubleClick={() => onOpen(sys)}
             onClick={() => onOpen(sys)}
-            title={`${sys.username}@${sys.hostname}:${sys.port}`}
+            onContextMenu={(e) => onContextMenu(sys, e)}
+            title={`${sys.username}@${sys.hostname}:${sys.port}\n(right-click for options)`}
           >
             {sys.displayName}
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+function ContextMenu({
+  systemId,
+  x,
+  y,
+  systems,
+  onOpen,
+  onEdit,
+  onDelete,
+}: {
+  systemId: string;
+  x: number;
+  y: number;
+  systems: SavedSystem[];
+  onOpen: (sys: SavedSystem) => void;
+  onEdit: (sys: SavedSystem) => void;
+  onDelete: (sys: SavedSystem) => Promise<void>;
+}): JSX.Element | null {
+  const sys = systems.find((s) => s.id === systemId);
+  if (!sys) return null;
+  return (
+    <div
+      data-testid="system-context-menu"
+      className="fixed z-50 min-w-[160px] rounded border border-bg-border bg-bg-elevated py-1 text-xs shadow-2xl"
+      style={{ left: x, top: y }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <MenuItem onClick={() => onOpen(sys)}>Open in workspace</MenuItem>
+      <MenuItem onClick={() => onEdit(sys)}>Edit…</MenuItem>
+      <div className="my-1 h-px bg-bg-border" />
+      <MenuItem className="text-status-err hover:bg-status-err/10" onClick={() => void onDelete(sys)}>
+        Delete
+      </MenuItem>
+    </div>
+  );
+}
+
+function MenuItem({
+  children,
+  onClick,
+  className = '',
+}: {
+  children: React.ReactNode;
+  onClick: () => void;
+  className?: string;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`block w-full px-3 py-1.5 text-left hover:bg-bg-base ${className}`}
+    >
+      {children}
+    </button>
   );
 }
 

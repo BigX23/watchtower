@@ -7,6 +7,7 @@ import {
   type UpdateSystemInput,
   type TestConnectionResult,
   type OpenTerminalInput,
+  type OpenLocalTerminalInput,
   type OpenTerminalResult,
   type TerminalWriteInput,
   type TerminalResizeInput,
@@ -35,6 +36,8 @@ const opsdeck = {
   terminal: {
     open: (input: OpenTerminalInput): Promise<OpenTerminalResult> =>
       ipcRenderer.invoke(IpcChannel.TerminalOpen, input),
+    openLocal: (input: OpenLocalTerminalInput): Promise<OpenTerminalResult> =>
+      ipcRenderer.invoke(IpcChannel.TerminalOpenLocal, input),
     write: (input: TerminalWriteInput): Promise<{ ok: true }> =>
       ipcRenderer.invoke(IpcChannel.TerminalWrite, input),
     resize: (input: TerminalResizeInput): Promise<{ ok: true }> =>

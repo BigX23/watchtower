@@ -16,6 +16,7 @@ export const IpcChannel = {
 
   // Terminal sessions (request/response)
   TerminalOpen: 'terminal:open',
+  TerminalOpenLocal: 'terminal:openLocal',
   TerminalWrite: 'terminal:write',
   TerminalResize: 'terminal:resize',
   TerminalClose: 'terminal:close',
@@ -67,6 +68,14 @@ export const OpenTerminalInputSchema = z.object({
   rows: z.number().int().min(1).max(1000).default(24),
 });
 export type OpenTerminalInput = z.infer<typeof OpenTerminalInputSchema>;
+
+export const OpenLocalTerminalInputSchema = z.object({
+  cols: z.number().int().min(1).max(1000).default(80),
+  rows: z.number().int().min(1).max(1000).default(24),
+  shell: z.string().optional(),
+  cwd: z.string().optional(),
+});
+export type OpenLocalTerminalInput = z.infer<typeof OpenLocalTerminalInputSchema>;
 
 export const OpenTerminalResultSchema = z.union([
   z.object({ ok: z.literal(true), sessionId: z.string().uuid() }),

@@ -13,8 +13,10 @@ export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'clo
 
 export interface TerminalTab {
   id: string;
-  kind: 'terminal';
-  systemId: string;
+  kind: 'terminal' | 'local-terminal';
+  // For SSH terminals: the saved-system id. For local terminals: null.
+  systemId: string | null;
+  // Tab title: system display name for SSH, "Local: <shell>" for local PTYs.
   systemName: string;
   // sessionId is null until the main process responds with one. After a closed
   // event we keep the tab but null the session so the user can reconnect.
@@ -34,6 +36,8 @@ interface UiState {
   shelfOpen: boolean;
   sidebarOpen: boolean;
   addSystemModalOpen: boolean;
+  // When set, the modal renders in edit mode for this saved system.
+  editSystemId: string | null;
   sshConfigImportOpen: boolean;
 
   setActiveWorkspace: (id: string) => void;
@@ -53,6 +57,7 @@ interface UiState {
   toggleShelf: () => void;
   toggleSidebar: () => void;
   openAddSystem: () => void;
+  openEditSystem: (id: string) => void;
   closeAddSystem: () => void;
   openSshConfigImport: () => void;
   closeSshConfigImport: () => void;
@@ -72,6 +77,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   shelfOpen: true,
   sidebarOpen: true,
   addSystemModalOpen: false,
+  editSystemId: null,
   sshConfigImportOpen: false,
 
   setActiveWorkspace: (id) => set({ activeWorkspaceId: id }),
@@ -140,8 +146,9 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   toggleShelf: () => set((s) => ({ shelfOpen: !s.shelfOpen })),
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
-  openAddSystem: () => set({ addSystemModalOpen: true }),
-  closeAddSystem: () => set({ addSystemModalOpen: false }),
+  openAddSystem: () => set({ addSystemModalOpen: true, editSystemId: null }),
+  openEditSystem: (id) => set({ addSystemModalOpen: true, editSystemId: id }),
+  closeAddSystem: () => set({ addSystemModalOpen: false, editSystemId: null }),
   openSshConfigImport: () => set({ sshConfigImportOpen: true }),
   closeSshConfigImport: () => set({ sshConfigImportOpen: false }),
 }));

@@ -72,7 +72,14 @@ export async function createSystem(input: CreateSystemInput): Promise<SavedSyste
   );
 
   if (input.auth.kind === 'password' && input.password) {
-    await credentials.setPassword(id, input.password);
+    try {
+      await credentials.setPassword(id, input.password);
+    } catch (e) {
+      // Roll back the row insert so we don't leave a system whose password
+      // never made it to the secret store.
+      db.prepare('DELETE FROM systems WHERE id = ?').run(id);
+      throw e;
+    }
   }
 
   const created = getSystem(id);
